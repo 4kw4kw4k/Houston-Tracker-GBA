@@ -23,8 +23,6 @@ ligne de lecture, et compagnon dinosaure en 4 stades (**DINOEUF**,
 
 ![Écran Song](captures/03-song.svg)
 
-![Compagnon virtuel](captures/04-compagnon.svg)
-
 ![Aide](captures/05-aide.svg)
 
 Compagnon dinosaure, les 4 stades et le sommeil :
@@ -38,6 +36,8 @@ Compagnon dinosaure, les 4 stades et le sommeil :
 ![Stade 4 : MEGADINO](captures/09-compagnon-stade4.svg)
 
 ![Compagnon endormi](captures/10-compagnon-sommeil.svg)
+
+![Aide](captures/05-aide.svg)
 
 ## Commandes
 
