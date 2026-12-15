@@ -10,6 +10,11 @@ homebrew GBA. Graphismes et compagnon virtuel originaux.
 Cibles : linker **SuperCard GBA** (temps d'attente ROM prudents, sauvegarde SRAM)
 et émulateur **mGBA sur PS Vita**.
 
+Nouveautés de cette version : typographie pixel **8×12** grasse dessinée à la
+main, écran pattern en fenêtre défilante de **8 pas** suivant le curseur et la
+ligne de lecture, et compagnon dinosaure en 4 stades (**DINOEUF**,
+**MINIDINO**, **DINOSAUR**, **MEGADINO**).
+
 ## Captures d'écran
 
 ![Écran titre](captures/01-titre.svg)
@@ -21,6 +26,18 @@ et émulateur **mGBA sur PS Vita**.
 ![Compagnon virtuel](captures/04-compagnon.svg)
 
 ![Aide](captures/05-aide.svg)
+
+Compagnon dinosaure, les 4 stades et le sommeil :
+
+![Stade 1 : DINOEUF](captures/06-compagnon-stade1.svg)
+
+![Stade 2 : MINIDINO](captures/07-compagnon-stade2.svg)
+
+![Stade 3 : DINOSAUR](captures/08-compagnon-stade3.svg)
+
+![Stade 4 : MEGADINO](captures/09-compagnon-stade4.svg)
+
+![Compagnon endormi](captures/10-compagnon-sommeil.svg)
 
 ## Commandes
 
@@ -37,22 +54,36 @@ et émulateur **mGBA sur PS Vita**.
 | Start | Lecture / stop |
 | Select | Aide / À propos |
 
+Écran **Pattern** : fenêtre défilante de 8 pas (sur les 16 du pattern) qui
+suit le curseur et la ligne de lecture, avec barre de défilement indiquant la
+position de la fenêtre dans le pattern.
+
 Écran **Song** : tempo BPM (60–240), mode SONG (séquence) ou LOOP PAT,
 longueur de séquence (1–16), ordre des patterns (16 patterns de 16 pas).
 A + Haut/Bas modifie, A sur une case de séquence ouvre le pattern en édition.
 
-Canal **NOI** : `1 KIK`, `2 SNR`, `3 HAT`, `4 OPN` (presets batterie par
+Canal **BRUIT** : `KICK`, `SNR`, `HAT`, `OPEN` (presets batterie par
 enveloppe et fréquence de bruit). Colonne param en hexadécimal : duty (SQ1/SQ2),
 forme d'onde (WAV : triangle, scie, carré doux, pulse basse), accent (NOI).
 
 ## Compagnon virtuel
 
-Petit personnage pixel art original, visible en miniature dans l'en-tête
-(il danse pendant la lecture, dort après 20 s d'inactivité) et en grand sur
-son écran (L/R). Jauges faim / humeur / énergie qui évoluent avec le temps
-de composition et de lecture ; **A** nourrir, **B** jouer. Il évolue en
-4 stades (Blob → Sprout → Minou → Drako) selon l'XP musicale cumulée.
-Son état est sauvegardé en SRAM avec le morceau.
+Petit dinosaure bipède pixel art original (dessin maison, aucun asset
+Digimon), jaune/orange, museau, petites griffes, queue et ventre clair.
+Visible en miniature dans l'en-tête du pattern (il danse pendant la lecture,
+dort après 20 s d'inactivité), sur l'écran titre et en grand sur son écran
+(L/R). Jauges faim / humeur / énergie qui évoluent avec le temps de
+composition et de lecture ; **A** nourrir, **B** jouer. Il évolue en
+4 stades de dinosaure selon l'XP musicale cumulée :
+
+1. **DINOEUF** — l'œuf de dinosaure qui éclot ;
+2. **MINIDINO** — le bébé dinosaure ;
+3. **DINOSAUR** — le jeune dinosaure à crête rouge ;
+4. **MEGADINO** — le grand dinosaure à corne et plaques dorsales.
+
+Son état est sauvegardé en SRAM avec le morceau, format inchangé : les
+anciennes sauvegardes gardent leur stade, qui devient le stade dinosaure
+correspondant.
 
 ## Sauvegarde
 
@@ -70,9 +101,12 @@ make            # -> files/HoustonTrackerGBA.gba (256 Kio)
 ```
 
 Chaîne : arm-none-eabi-gcc seul (pas de devkitPro), code bare-metal
-(`src/crt0.s`, `src/main.c`), police 6×8 générée depuis DejaVu Sans Mono Bold
-(`tools/gen_assets.py`), en-tête corrigé par `tools/fix_header.py`
-(équivalent gbafix : complément + padding).
+(`src/crt0.s`, `src/main.c`), police pixel originale 8×12 grasse dessinée à
+la main pour la lisibilité (la GBA n'a pas de police système utilisable dans
+le BIOS, chaque jeu embarque la sienne ; aucun asset Nintendo/SDK), générée
+par `tools/gen_font.py` vers `src/font.h`, écran pattern en fenêtre
+défilante de 8 pas suivant curseur et ligne de lecture, en-tête corrigé par
+`tools/fix_header.py` (équivalent gbafix : complément + padding).
 
 ## Limites du MVP
 

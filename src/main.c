@@ -44,17 +44,17 @@ const char *save_type_ref = SAVE_TYPE;
 #define KEY_DIRS   (KEY_RIGHT|KEY_LEFT|KEY_UP|KEY_DOWN)
 
 #define RGB(r,g,b) ((u16)((r) | ((g)<<5) | ((b)<<10)))
-#define COL_BG     RGB(2,3,9)
-#define COL_PANEL  RGB(4,6,16)
-#define COL_PANEL2 RGB(6,9,22)
-#define COL_TEXT   RGB(28,30,31)
-#define COL_DIM    RGB(14,17,24)
-#define COL_ACCENT RGB(8,28,20)
-#define COL_PINK   RGB(31,12,20)
-#define COL_YELLOW RGB(31,27,6)
-#define COL_CURSOR RGB(31,20,4)
-#define COL_PLAY   RGB(7,14,26)
-#define COL_BEAT   RGB(5,8,19)
+#define COL_BG     RGB(1,2,6)
+#define COL_PANEL  RGB(3,5,13)
+#define COL_PANEL2 RGB(7,10,20)
+#define COL_TEXT   RGB(31,31,31)
+#define COL_DIM    RGB(17,20,26)
+#define COL_ACCENT RGB(6,30,18)
+#define COL_PINK   RGB(31,13,20)
+#define COL_YELLOW RGB(31,28,4)
+#define COL_CURSOR RGB(31,19,2)
+#define COL_PLAY   RGB(9,19,29)
+#define COL_BEAT   RGB(4,6,14)
 
 #define NPAT 16
 #define NSTEPS 16
@@ -119,20 +119,41 @@ static void frame_rect(int x, int y, int w, int h, u16 c) {
     rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c);
     rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c);
 }
+static void frame_thick(int x, int y, int w, int h, u16 c) {
+    frame_rect(x, y, w, h, c);
+    frame_rect(x + 1, y + 1, w - 2, h - 2, c);
+}
+/* Bold pixel font 8x12 (see font.h), advance 9: 26 chars per line. */
 static void text(int x, int y, const char *s, u16 c) {
     while (*s) {
         unsigned ch = (u8)*s++;
-        if (ch >= 32 && ch < 127) {
+        if (ch >= 32 && ch < 127 && x + 8 <= 240 && y >= 0 && y + 12 <= 160) {
             const u8 *g = FONT[ch - 32];
             int i, j;
-            for (j = 0; j < 8; j++) {
+            for (j = 0; j < 12; j++) {
                 u8 bits = g[j];
                 u16 *row = fb + (y + j) * 240 + x;
-                for (i = 0; i < 6; i++)
+                for (i = 0; i < 8; i++)
                     if (bits & (0x80 >> i)) row[i] = c;
             }
         }
-        x += 6;
+        x += 9;
+    }
+}
+static void text_sp(int x, int y, const char *s, u16 c, int adv) {
+    while (*s) {
+        unsigned ch = (u8)*s++;
+        if (ch >= 32 && ch < 127 && x + 8 <= 240 && y >= 0 && y + 12 <= 160) {
+            const u8 *g = FONT[ch - 32];
+            int i, j;
+            for (j = 0; j < 12; j++) {
+                u8 bits = g[j];
+                u16 *row = fb + (y + j) * 240 + x;
+                for (i = 0; i < 8; i++)
+                    if (bits & (0x80 >> i)) row[i] = c;
+            }
+        }
+        x += adv;
     }
 }
 static void text_big(int x, int y, const char *s, u16 c, int scale) {
@@ -141,12 +162,12 @@ static void text_big(int x, int y, const char *s, u16 c, int scale) {
         if (ch >= 32 && ch < 127) {
             const u8 *g = FONT[ch - 32];
             int i, j;
-            for (j = 0; j < 8; j++)
-                for (i = 0; i < 6; i++)
+            for (j = 0; j < 12; j++)
+                for (i = 0; i < 8; i++)
                     if (g[j] & (0x80 >> i))
                         rect(x + i * scale, y + j * scale, scale, scale, c);
         }
-        x += 6 * scale;
+        x += 9 * scale;
     }
 }
 static char hexd(int v) { return "0123456789ABCDEF"[v & 15]; }
@@ -163,90 +184,163 @@ static void text_dec(int x, int y, int v, u16 c) {
     { int a = 0, b = i - 1; while (a < b) { char t = s[a]; s[a] = s[b]; s[b] = t; a++; b--; } }
     text(x, y, s, c);
 }
+static void text_dec2(int x, int y, int v, u16 c) {
+    char s[3]; s[0] = '0' + (v / 10) % 10; s[1] = '0' + v % 10; s[2] = 0;
+    text(x, y, s, c);
+}
 
-/* ---------- pet sprites (original pixel art, 16x14) ---------- */
-static const char *PET_SPR[4][14] = {
-  { /* stage 0 : blob */
-    "................",
-    ".....######.....",
-    "...##......##...",
-    "..#..........#..",
-    "..#...o..o...#..",
-    ".#............#.",
-    ".#.....--.....#.",
-    ".#............#.",
-    "..#..........#..",
-    "..##........##..",
-    "...##########...",
-    "....#......#....",
-    "................",
-    "................" },
-  { /* stage 1 : sprout */
-    ".......##.......",
-    "......#..#..#...",
-    ".......####.....",
-    ".....######.....",
-    "...##......##...",
-    "..#...o..o...#..",
-    ".#.....--.....#.",
-    ".#............#.",
-    "..#..........#..",
-    "...##########...",
-    "....#......#....",
-    "...##......##...",
-    "................",
-    "................" },
-  { /* stage 2 : cat */
-    "..##........##..",
-    ".#..#......#..#.",
-    ".#...######...#.",
-    "..##........##..",
-    ".#...o....o...#.",
-    ".#......w.....#.",
-    ".#.....___....#.",
-    "..#..........#..",
-    "...##########...",
-    "..#..#....#..#..",
-    "..#..........#..",
-    "...##......##...",
-    "................",
-    "................" },
-  { /* stage 3 : little dragon */
-    ".#............#.",
-    ".##..........##.",
-    "..##..####..##..",
-    "...##......##...",
-    "..#...o..o...#..",
-    ".#......w.....#.",
-    ".#.....###....#.",
-    ".##..........##.",
-    "..############..",
-    ".#.#..#..#..#.#.",
-    ".#............#.",
-    "..##........##..",
-    "....#......#....",
-    "................" }
+/* ---------- pet sprites: original little dinosaur, 32x24 ----------
+   K outline, Y amber body, O orange shade, C cream belly/jaw,
+   R rust crest/stripes, E teal eye, W claws/teeth. */
+static const char *PET_SPR[4][24] = {
+  { /* stage 0 : dino egg hatching */
+    "...............KKK..............",
+    "..............KRRYK.............",
+    "............KKYYYRYKK...........",
+    "...........KYYYYYYYYYK..........",
+    "..........KYYYYYYYYYYYK.........",
+    ".........KYWEYYYYYYYYYYK........",
+    "........KYYEEYYYYYYYYYYK........",
+    ".......KKYYEEYYYYYYYYYYK........",
+    "......KYYYYYYYYYYYYYYYYK........",
+    "......KKKKKKKKKKYYYYYYK.........",
+    "......KCCCCCCCCCYYYYYK..........",
+    ".......KKKCCCCCCKYYYYCKK........",
+    "......KKKYKYYYKKYKYCCKKKKK......",
+    ".....K.KCCCYYYYCCCKCKCCCCKKK....",
+    "......KCCCYYYYCCCCCKCCCCCCK.....",
+    ".....KCCCWYYYCCCCCCCCCCCCCCK....",
+    ".....KCCCCWYCCCCCCCCCCCCCCCK....",
+    ".....KCCCCRRCCCCCCCCCCCCCCCK....",
+    ".....KCCCRRRRCCCCCCCCCCCCCCK....",
+    "......KCCCRRCCCCCCCCRRCCCCK.....",
+    ".......KCCCCCCCCCCCRRRRCCK......",
+    "........KKCCCCCCCCCCRRCKK.......",
+    "..........KKCCCCCCCCCKK.........",
+    "............KKKKKKKKK..........."
+  },
+  { /* stage 1 : baby dino */
+    "...........KKK..K...............",
+    "..........RKRKRKK...............",
+    ".........KKYYRKYRK..............",
+    "......KKKKYYYYYYYYK.............",
+    "......KWEYYYYYYYYK..............",
+    ".....KYEEYYYYYYYYYK.............",
+    "...KKYYEKYYYYYYYYYYK............",
+    "..KYYYYYYYYYYYYYYYYK............",
+    ".KYKYYYYYYYYYYYYYYYK............",
+    ".KYYYYYYYYYYYYYYYYYYKK..........",
+    ".KKKKKKKKKKKKYYYYYYYOOK.........",
+    ".KCCWCCWCCWCCYYYYYYYOOOK........",
+    "..KCCCCCCCCCCYYYYYYYOOOK........",
+    "...KKKKKKYYYCKCYYYYYOOOOK.......",
+    ".........KYCKOOCYYYYOOOOK.......",
+    ".........KCKOOOOCYYYOOOOOK......",
+    ".........KKOOOOOOCYYOOOOOYKKK...",
+    ".........KOOOOOOCCOOOOOOOYYYYKKK",
+    "........KKOOYYCCKCOOOOOOOOYYYYYK",
+    ".........WKYYYYCKCOOOOOOOOOOOOOK",
+    "..........KYYYYYKOOOOOOOKKKKKKKK",
+    "........KKYYYYYYKOOOOOOK........",
+    ".......KYWYWYYYWKWOWOOOOK.......",
+    "........KKKKKKKKKKKKKKKK........"
+  },
+  { /* stage 2 : young dino, red crest */
+    ".........KKK.KKK.KKK............",
+    "........RKRKRKRKRKRK............",
+    "........KYYRKYYRKYKKK...........",
+    "......KKKKYYYYYYYK..............",
+    "......KWEYYYYYYYYYK.............",
+    ".....KYEEYYYYYYYYYYK............",
+    "...KKYYEKYYYYYYYYYYYK...........",
+    "..KYYYYYYYYYYYYYYYYYK...........",
+    ".KYKYYYYYYYYYYYYYYYYK...........",
+    ".KYYYYYYYYYYYYYYYYYYOKK.........",
+    ".KKKKKKKKKKKKYYYYYRYOOOK........",
+    ".KCCWCCWCCWCCYYYYYRRROOK.K......",
+    "..KCCCCCCCCCCYYYYYYYROOOKOK.K...",
+    "...KKKKKYYYYCKCYYYYYRRROOOK.KK..",
+    "........KYYCKOOCYYYYOOROOOKKYK..",
+    "........KYCKOOOOCYYYOORRRK.KYKK.",
+    "........KCKOOOOOOCYYOOOORYKYK...",
+    "........KKOOOOOOCCOOOOOOOYYYYKKK",
+    "........KKOOYYCCKCOOOOOOOOYYYYYK",
+    ".........WKYYYYCKCOOOOOOOOOOOOOK",
+    "..........KYYYYYKOOOOOOOKKKKKKKK",
+    "........KKYYYYYYKOOOOOOK........",
+    ".......KYWYWYYYWKWOWOOOOK.......",
+    "........KKKKKKKKKKKKKKKK........"
+  },
+  { /* stage 3 : grand dino, horn and back plates */
+    "..........KKKK....KKKK..........",
+    ".........KYRRK.CKKCCK...........",
+    "..........KYRYKKCCCK............",
+    "......KKKKYYYYYYYCYK............",
+    "......KWEYYYYYYYYYYK............",
+    ".....KYEEYYYYYYYYYYYKK..........",
+    "...KKYYEKYYYYYYYYYYYRRK.........",
+    "..KYYYYYYYYYYYYYYYYRRRRK........",
+    ".KYKYYYYYYYYYYYYYYYYYYRRK.......",
+    ".KYYYYYYYYYYYYYYYYYYORRRRK......",
+    ".KKKKKKKKKKKKYYYYYYYOOOYRRK.....",
+    ".KCWWCWWCWWCCYYYYYYYOOORRRRK....",
+    "..KWCCWCCWCCCYYYYYYYOOOOOOYYK...",
+    "...KKKKYYWYYCKCYYYYYOOOOOOYYK...",
+    ".......KYYYCKOOCYYYYOOOOOOYKKK..",
+    ".......KYYCKOOOOCYYYOOOOOOK.....",
+    ".......KYCKOOOOOOCYYOOOOOYYKK...",
+    ".......KYKOOOOOOCCOOOOOOOYYYYKKK",
+    "........KOOOYYCCKCOOOOOOOOYYYYYK",
+    ".........KKYYYYCKCOOOOOOOOOOOOOK",
+    "..........KYYYYYKOOOOOOOKKKKKKKK",
+    "........KKYYYYYYKOOOOOOK........",
+    ".......KYWYWYYYWKWOWOOOOK.......",
+    "........KKKKKKKKKKKKKKKK........"
+  }
 };
-static const char *PET_NAMES[4] = { "BLOB", "SPROUT", "MINOU", "DRAKO" };
-static const u16 PET_COLS[4] = { RGB(10,28,22), RGB(14,30,10), RGB(31,20,8), RGB(24,14,31) };
+static const char *PET_NAMES[4] = { "DINOEUF", "MINIDINO", "DINOSAUR", "MEGADINO" };
+static const u16 PET_COLS[4] = { RGB(31,24,10), RGB(31,23,5), RGB(31,20,4), RGB(31,17,3) };
 
+static u16 pet_pixel(char p, int sleep) {
+    switch (p) {
+    case 'K': return RGB(3,2,1);
+    case 'Y': return RGB(31,23,5);
+    case 'O': return RGB(27,13,3);
+    case 'C': return RGB(31,30,25);
+    case 'R': return RGB(25,8,4);
+    case 'E': return sleep ? RGB(31,23,5) : RGB(0,12,10);
+    case 'W': return sleep ? RGB(31,23,5) : COL_TEXT;
+    default:  return COL_BG;
+    }
+}
 static void draw_pet(int x, int y, int scale, int dance, int sleep) {
     int i, j;
     y += dance;
-    for (j = 0; j < 14; j++) {
+    if (dance) x += (frame_count >> 3) & 1 ? 1 : -1;  /* little dance sway */
+    for (j = 0; j < 24; j++) {
         const char *row = PET_SPR[pet_stage][j];
-        for (i = 0; i < 16; i++) {
+        for (i = 0; i < 32; i++) {
             char p = row[i];
-            u16 c;
             if (p == '.') continue;
-            if (p == '#') c = PET_COLS[pet_stage];
-            else if (p == 'o') c = sleep ? PET_COLS[pet_stage] : RGB(2,2,4);
-            else if (p == 'w') c = COL_PINK;
-            else c = RGB(2,2,4);
-            rect(x + i * scale, y + j * scale, scale, scale, c);
+            rect(x + i * scale, y + j * scale, scale, scale,
+                 pet_pixel(p, sleep));
         }
     }
-    if (sleep) text(x + 14 * scale, y - 6, "zZ", COL_DIM);
+    if (sleep) text(x + 28 * scale, y + 2, "zZ", COL_DIM);
+}
+/* Miniature for the pattern header: sprite sampled every other pixel,
+   16x12, bobs while playing, eyes closed while sleeping. */
+static void draw_pet_mini(int x, int y) {
+    int i, j;
+    if (playing && (play_step & 1)) y -= 1;
+    for (j = 0; j < 24; j += 2) {
+        const char *row = PET_SPR[pet_stage][j];
+        for (i = 0; i < 32; i += 2) {
+            char p = row[i];
+            if (p == '.') continue;
+            rect(x + i / 2, y + j / 2, 1, 1, pet_pixel(p, pet_sleeping));
+        }
+    }
 }
 
 /* ---------- PSG sound ---------- */
@@ -501,139 +595,154 @@ static void mark_dirty_soft(void) {
 static const char *NOTE_NAMES[12] = {
     "C-","C#","D-","D#","E-","F-","F#","G-","G#","A-","A#","B-"
 };
-static const char *DRUM_NAMES[4] = { "KIK", "SNR", "HAT", "OPN" };
-static const int CH_X[4] = { 26, 78, 130, 182 };
+static const char *DRUM_NAMES[4] = { "KICK", "SNR", "HAT", "OPEN" };
+static const int CH_X[4] = { 20, 75, 130, 185 };
 
 static void draw_header(const char *title) {
     rect(0, 0, 240, 16, COL_PANEL);
-    text(4, 4, title, COL_ACCENT);
-    text(96, 4, "BPM", COL_DIM); text_dec(116, 4, bpm, COL_TEXT);
-    text(142, 4, song_mode ? "SONG" : "LOOP", COL_YELLOW);
-    text(170, 4, playing ? "PLAY" : "STOP", playing ? COL_ACCENT : COL_DIM);
-    /* mini pet, dances with the beat */
-    {
-        int dance = playing ? ((play_step & 1) ? -1 : 1) : 0;
-        draw_pet(218, 1, 1, dance, pet_sleeping);
-    }
+    rect(0, 15, 240, 1, COL_PANEL2);
+    text(4, 2, title, COL_ACCENT);
+    text(playing ? 173 : 191, 2, playing ? "LECTURE" : "ARRET",
+         playing ? COL_ACCENT : COL_DIM);
 }
 static void draw_tracker(void) {
     int s, ch;
+    static const char *names[4] = { "CARRE1", "CARRE2", "ONDE", "BRUIT" };
+    /* 8 steps visible in the big font; window follows the play line
+       while playing, the cursor while editing. */
+    static int view_start;
+    int focus = playing ? play_step : cur_row;
+    if (focus < view_start) view_start = focus;
+    if (focus >= view_start + 8) view_start = focus - 7;
+    if (view_start > 8) view_start = 8;
+    if (view_start < 0) view_start = 0;
     rect(0, 0, 240, 160, COL_BG);
-    draw_header("HOUSTON GBA");
-    text(2, 18, "#", COL_DIM);
-    text(196, 4, "P", COL_DIM); text_hex2(204, 4, edit_pat, COL_TEXT);
-    {
-        static const char *names[4] = { "SQ1", "SQ2", "WAV", "NOI" };
-        for (ch = 0; ch < 4; ch++) text(CH_X[ch], 18, names[ch], COL_PINK);
+    draw_header("PATTERN");
+    text_dec2(70, 2, edit_pat + 1, COL_YELLOW);
+    text_dec(94, 2, bpm, COL_TEXT);
+    text(122, 2, "BPM", COL_DIM);
+    draw_pet_mini(152, 2);
+    /* channel headers */
+    for (ch = 0; ch < 4; ch++) {
+        text_sp(CH_X[ch], 18, names[ch], COL_PINK, 8);
+        rect(CH_X[ch] - 3, 16, 1, 128, COL_PANEL2);
     }
-    for (s = 0; s < NSTEPS; s++) {
-        int y = 27 + s * 8;
+    rect(0, 31, 240, 1, COL_PANEL2);
+    for (s = view_start; s < view_start + 8; s++) {
+        int y = 32 + (s - view_start) * 14;
+        int is_play = playing && s == play_step && play_pat() == edit_pat;
         u16 bg = (s & 3) == 0 ? COL_BEAT : COL_BG;
-        if (playing && s == play_step && play_pat() == edit_pat) bg = COL_PLAY;
-        rect(0, y - 1, 240, 8, bg);
-        { char t[2]; t[0] = hexd(s); t[1] = 0; text(6, y, t, (s & 3) == 0 ? COL_YELLOW : COL_DIM); }
+        if (is_play) bg = COL_PLAY;
+        rect(0, y, 240, 14, bg);
+        if (is_play) rect(0, y, 3, 14, COL_ACCENT);
+        text_dec2(0, y + 1, s + 1, (s & 3) == 0 ? COL_YELLOW : COL_DIM);
         for (ch = 0; ch < NCH; ch++) {
             u8 n = patterns[edit_pat][s][ch][0];
             u8 prm = patterns[edit_pat][s][ch][1];
             int x = CH_X[ch];
             if (n == 0) {
-                text(x, y, "....", COL_DIM);
+                text(x, y + 1, "---", COL_DIM);
             } else if (n == NOTE_OFF) {
-                text(x, y, "---", COL_PINK);
+                text(x, y + 1, "OFF", COL_PINK);
             } else if (ch == 3) {
-                text(x, y, DRUM_NAMES[(n - 1) & 3], COL_TEXT);
+                text(x, y + 1, DRUM_NAMES[(n - 1) & 3], COL_TEXT);
             } else {
                 char t[4];
                 const char *nm = NOTE_NAMES[(n - 1) % 12];
                 t[0] = nm[0]; t[1] = nm[1]; t[2] = '0' + (2 + (n - 1) / 12); t[3] = 0;
-                text(x, y, t, COL_TEXT);
+                text(x, y + 1, t, COL_TEXT);
             }
-            if (n) { char t[2]; t[0] = hexd(prm); t[1] = 0; text(x + 24, y, t, COL_ACCENT); }
-            else text(x + 24, y, ".", COL_DIM);
+            if (n) { char t[2]; t[0] = hexd(prm); t[1] = 0; text(x + 40, y + 1, t, COL_ACCENT); }
+            else text(x + 40, y + 1, "-", COL_DIM);
         }
     }
-    /* cursor */
-    {
-        int cx = CH_X[cur_col >> 1] + ((cur_col & 1) ? 23 : -1);
-        int cy = 26 + cur_row * 8;
-        frame_rect(cx, cy, (cur_col & 1) ? 8 : 20, 9, COL_CURSOR);
+    /* scrollbar: where the 8-step window sits in the 16 steps */
+    rect(237, 32, 2, 112, COL_PANEL2);
+    rect(237, 32 + view_start * 7, 2, 56, COL_DIM);
+    /* cursor: thick orange frame, impossible to miss */
+    if (cur_row >= view_start && cur_row < view_start + 8) {
+        int cx = CH_X[cur_col >> 1] + ((cur_col & 1) ? 38 : -2);
+        int cy = 32 + (cur_row - view_start) * 14;
+        frame_thick(cx, cy, (cur_col & 1) ? 13 : 31, 14, COL_CURSOR);
     }
-    text(4, 152, "A+PAD EDIT  B CLR  L/R SCRN  SEL HELP", COL_DIM);
+    text(4, 147, "SELECT:AIDE START:LECTURE", COL_DIM);
 }
 static void draw_song(void) {
     int i;
     rect(0, 0, 240, 160, COL_BG);
-    draw_header("SONG");
-    text(10, 26, "TEMPO BPM", COL_TEXT); text_dec(120, 26, bpm, COL_YELLOW);
-    text(10, 38, "MODE", COL_TEXT); text(120, 38, song_mode ? "SONG" : "LOOP PAT", COL_YELLOW);
-    text(10, 50, "SEQ LENGTH", COL_TEXT); text_dec(120, 50, seq_len, COL_YELLOW);
-    text(10, 66, "SEQUENCE (PATTERN PER STEP)", COL_DIM);
+    draw_header("CHANSON");
+    text(12, 22, "TEMPO", COL_TEXT);
+    text_dec(130, 22, bpm, COL_YELLOW); text(166, 22, "BPM", COL_DIM);
+    text(12, 40, "MODE", COL_TEXT);
+    text(130, 40, song_mode ? "CHANSON" : "BOUCLE", COL_YELLOW);
+    text(12, 58, "LONGUEUR", COL_TEXT);
+    text_dec(130, 58, seq_len, COL_YELLOW); text(148, 58, "PATTERNS", COL_DIM);
+    text(12, 80, "ORDRE DES PATTERNS :", COL_DIM);
     for (i = 0; i < 16; i++) {
-        int x = 10 + (i & 7) * 28, y = 80 + (i >> 3) * 16;
+        int x = 14 + (i & 7) * 28, y = 98 + (i >> 3) * 20;
         u16 c = i < seq_len ? COL_TEXT : COL_DIM;
-        if (playing && song_mode && i == play_seq) rect(x - 2, y - 2, 24, 12, COL_PLAY);
-        text_hex2(x, y, sequence[i], c);
-        if (song_cur == 3 + i) frame_rect(x - 3, y - 3, 20, 13, COL_CURSOR);
+        if (playing && song_mode && i == play_seq) rect(x - 3, y - 2, 24, 16, COL_PLAY);
+        text_dec2(x, y, sequence[i] + 1, c);
+        if (song_cur == 3 + i) frame_thick(x - 4, y - 3, 26, 18, COL_CURSOR);
     }
-    if (song_cur < 3) frame_rect(8, 23 + song_cur * 12, 150, 11, COL_CURSOR);
-    text(10, 122, "A+UP/DN CHANGE   A = EDIT PATTERN", COL_DIM);
-    text(10, 134, "START PLAY/STOP  L/R SCREEN", COL_DIM);
-    text(10, 146, loaded_save ? "SAVE LOADED FROM SRAM" : "NEW SONG (DEMO)", COL_ACCENT);
+    if (song_cur < 3) frame_thick(8, 19 + song_cur * 18, 224, 17, COL_CURSOR);
+    text(4, 147, loaded_save ? "SAUVEGARDE CHARGEE" : "NOUVEAU MORCEAU", COL_ACCENT);
 }
 static void gauge(int x, int y, const char *label, int v, u16 c) {
     text(x, y, label, COL_TEXT);
-    rect(x + 52, y, 100, 7, COL_PANEL2);
-    rect(x + 52, y, v, 7, c);
-    text_dec(x + 158, y, v, COL_DIM);
+    rect(x + 70, y + 1, 100, 10, COL_PANEL2);
+    rect(x + 70, y + 1, v, 10, c);
+    frame_rect(x + 70, y + 1, 100, 10, COL_DIM);
+    text_dec(x + 178, y, v, COL_TEXT);
 }
 static void draw_pet_screen(void) {
     int dance = playing ? ((play_step & 1) ? -3 : 0) : 0;
     rect(0, 0, 240, 160, COL_BG);
     draw_header("COMPAGNON");
-    rect(70, 22, 100, 62, COL_PANEL);
-    draw_pet(88, 26, 4, dance, pet_sleeping);
-    text(84, 88, PET_NAMES[pet_stage], PET_COLS[pet_stage]);
-    text(120, 88, "STADE", COL_DIM); text_dec(158, 88, pet_stage + 1, COL_TEXT);
-    gauge(20, 102, "FAIM", pet_hunger, COL_YELLOW);
-    gauge(20, 114, "HUMEUR", pet_happy, COL_PINK);
-    gauge(20, 126, "ENERGIE", pet_energy, COL_ACCENT);
-    text(20, 140, "XP MUSIQUE", COL_DIM); text_dec(92, 140, (int)pet_xp, COL_TEXT);
+    rect(56, 17, 128, 62, COL_PANEL);
+    frame_rect(56, 17, 128, 62, COL_PANEL2);
+    draw_pet(88, 22, 2, dance, pet_sleeping);
+    text(20, 82, PET_NAMES[pet_stage], PET_COLS[pet_stage]);
+    text(130, 82, "STADE", COL_DIM); text_dec(184, 82, pet_stage + 1, COL_TEXT);
+    gauge(8, 95, "FAIM", pet_hunger, COL_YELLOW);
+    gauge(8, 108, "HUMEUR", pet_happy, COL_PINK);
+    gauge(8, 121, "ENERGIE", pet_energy, COL_ACCENT);
+    text(8, 134, "XP", COL_DIM); text_dec(35, 134, (int)pet_xp, COL_TEXT);
     if (pet_msg && frame_count < pet_msg_until) {
         static const char *msgs[4] = { "", "MIAM !", "TROP BIEN !", "EVOLUTION !" };
-        text(150, 140, msgs[pet_msg], COL_YELLOW);
+        text(110, 134, msgs[pet_msg], COL_YELLOW);
     } else if (pet_sleeping) {
-        text(150, 140, "IL DORT...", COL_DIM);
+        text(110, 134, "IL DORT", COL_DIM);
     } else if (playing) {
-        text(150, 140, "IL DANSE !", COL_ACCENT);
+        text(110, 134, "IL DANSE !", COL_ACCENT);
     }
-    text(4, 152, "A NOURRIR  B JOUER  START MUSIQUE", COL_DIM);
+    text(4, 146, "A:NOURRIR B:JOUER", COL_DIM);
 }
 static void draw_title(void) {
     rect(0, 0, 240, 160, COL_BG);
-    text_big(28, 18, "HOUSTON", COL_ACCENT, 2);
-    text_big(28, 38, "TRACKER GBA", COL_TEXT, 2);
-    draw_pet(96, 62, 3, (frame_count >> 4) & 1 ? -2 : 0, 0);
-    text(52, 112, "TRACKER 4 CANAUX PSG", COL_DIM);
-    text(40, 124, "INSPIRE DE HOUSTON TRACKER 2", COL_DIM);
-    text(64, 136, "DE UTZ (LICENCE BSD)", COL_DIM);
-    if ((frame_count >> 5) & 1) text(70, 148, "START / A", COL_YELLOW);
+    text_big(57, 4, "HOUSTON", COL_ACCENT, 2);
+    text_big(57, 28, "TRACKER", COL_TEXT, 2);
+    text_big(93, 52, "GBA", COL_YELLOW, 2);
+    draw_pet(88, 72, 2, (frame_count >> 4) & 1 ? -2 : 0, 0);
+    text(30, 122, "TRACKER 4 CANAUX PSG", COL_TEXT);
+    text(7, 135, "D'APRES HOUSTON TRACKER 2", COL_DIM);
+    if ((frame_count >> 5) & 1) text(98, 148, "START", COL_YELLOW);
 }
 static void draw_help(void) {
     rect(0, 0, 240, 160, COL_PANEL);
-    text(8, 6, "AIDE / A PROPOS", COL_ACCENT);
-    text(8, 20, "PAD        DEPLACER CURSEUR", COL_TEXT);
-    text(8, 30, "A+HAUT/BAS NOTE +-1 (PARAM +-1)", COL_TEXT);
-    text(8, 40, "A+GAU/DRO  OCTAVE +-1", COL_TEXT);
-    text(8, 50, "A          ECOUTER LA CASE", COL_TEXT);
-    text(8, 60, "B          EFFACER   A+B = NOTE OFF", COL_TEXT);
-    text(8, 70, "B+L/R      PATTERN PREC/SUIV", COL_TEXT);
-    text(8, 80, "L / R      ECRAN TRACKER/SONG/PET", COL_TEXT);
-    text(8, 90, "START      LECTURE / STOP", COL_TEXT);
-    text(8, 100, "SELECT     CETTE AIDE", COL_TEXT);
-    text(8, 114, "CANAL NOI : 1 KIK 2 SNR 3 HAT 4 OPN", COL_YELLOW);
-    text(8, 124, "PARAM : DUTY / ONDE / ACCENT (HEX)", COL_YELLOW);
-    text(8, 138, "HOMMAGE A HOUSTON TRACKER 2 (UTZ,", COL_DIM);
-    text(8, 147, "BSD REVISEE). SANS ENDORSEMENT.", COL_DIM);
+    rect(0, 0, 240, 16, COL_BG);
+    text(8, 2, "AIDE", COL_ACCENT);
+    text(120, 2, "SELECT:FERMER", COL_DIM);
+    text(8, 20, "CROIX : CURSEUR", COL_TEXT);
+    text(8, 34, "A+HAUT/BAS : NOTE +-", COL_TEXT);
+    text(8, 48, "A+GAUCHE/DROITE : OCTAVE", COL_TEXT);
+    text(8, 62, "A : ECOUTER LA CASE", COL_TEXT);
+    text(8, 76, "B : EFFACER LA CASE", COL_TEXT);
+    text(8, 90, "A+B : NOTE OFF", COL_TEXT);
+    text(8, 104, "B+L/R : PATTERN PREC/SUIV", COL_TEXT);
+    text(8, 118, "L/R : ECRAN SUIVANT", COL_TEXT);
+    text(8, 132, "START : LECTURE / ARRET", COL_TEXT);
+    text(8, 146, "BRUIT : KICK SNR HAT OPEN", COL_YELLOW);
 }
 
 /* ---------- editing ---------- */
