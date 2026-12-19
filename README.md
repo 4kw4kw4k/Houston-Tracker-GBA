@@ -21,7 +21,7 @@ ligne de lecture, et compagnon dinosaure en 4 stades (**DINOEUF**,
 
 ![Écran pattern pendant la lecture](captures/02-pattern-lecture.svg)
 
-![Écran Song](captures/03-song.svg)
+![Compagnon virtuel](captures/04-compagnon.svg)
 
 ![Aide](captures/05-aide.svg)
 
@@ -114,6 +114,7 @@ défilante de 8 pas suivant curseur et ligne de lecture, en-tête corrigé par
   au-delà du param hexadécimal ; enveloppes fixes par canal.
 - Un seul morceau sauvegardé, pas d'export/import, pas de copie de pattern/bloc.
 - Le compagnon est volontairement léger : pas de mini-jeu, évolution par XP seul.
+- Rendu mode 4 double buffer (palette 8 bits) : dessin dans un tampon RAM, copie DMA vers la page cachée, bascule de page uniquement pendant le VBlank, aucun clignotement ni déchirure. Batterie : CPU halté entre les frames (IRQ VBlank + BIOS VBlankIntrWait, plus d'attente active sur VCOUNT) et redraw + DMA seulement quand l'écran change (touche, pas de lecture, animation, seconde du compagnon) au lieu de 60 fois par seconde ; timing d'entrée et de lecture inchangé (un sondage par VBlank).
 - Testé en émulateur mGBA (démarrage, navigation, lecture, édition, sauvegarde
   SRAM) ; à valider sur SuperCard réelle (temps d'attente, écriture SRAM) et Vita.
 

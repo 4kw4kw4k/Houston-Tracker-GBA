@@ -18,7 +18,11 @@ typedef volatile u32 vu32;
 typedef volatile u8 vu8;
 
 #define REG_DISPCNT   (*(vu16*)0x04000000)
+#define REG_DISPSTAT  (*(vu16*)0x04000004)
 #define REG_VCOUNT    (*(vu16*)0x04000006)
+#define REG_IE        (*(vu16*)0x04000200)
+#define REG_IF        (*(vu16*)0x04000202)
+#define REG_IME       (*(vu16*)0x04000208)
 #define REG_KEYINPUT  (*(vu16*)0x04000130)
 #define REG_WAITCNT   (*(vu16*)0x04000204)
 #define REG_DMA3SAD   (*(vu32*)0x040000D4)
@@ -44,17 +48,28 @@ const char *save_type_ref = SAVE_TYPE;
 #define KEY_DIRS   (KEY_RIGHT|KEY_LEFT|KEY_UP|KEY_DOWN)
 
 #define RGB(r,g,b) ((u16)((r) | ((g)<<5) | ((b)<<10)))
-#define COL_BG     RGB(1,2,6)
-#define COL_PANEL  RGB(3,5,13)
-#define COL_PANEL2 RGB(7,10,20)
-#define COL_TEXT   RGB(31,31,31)
-#define COL_DIM    RGB(17,20,26)
-#define COL_ACCENT RGB(6,30,18)
-#define COL_PINK   RGB(31,13,20)
-#define COL_YELLOW RGB(31,28,4)
-#define COL_CURSOR RGB(31,19,2)
-#define COL_PLAY   RGB(9,19,29)
-#define COL_BEAT   RGB(4,6,14)
+/* Mode 4 (8-bit paletted, double buffered): drawing colors are palette
+   indices, uploaded once to BG palette RAM. Page flipping during VBlank
+   replaces the old mode 3 single-buffer full-frame DMA, whose copy ran
+   past VBlank into active display and tore/flickered. */
+#define COL_BG     0
+#define COL_PANEL  1
+#define COL_PANEL2 2
+#define COL_TEXT   3
+#define COL_DIM    4
+#define COL_ACCENT 5
+#define COL_PINK   6
+#define COL_YELLOW 7
+#define COL_CURSOR 8
+#define COL_PLAY   9
+#define COL_BEAT   10
+static const u16 PALETTE[20] = {
+    RGB(1,2,6), RGB(3,5,13), RGB(7,10,20), RGB(31,31,31), RGB(17,20,26),
+    RGB(6,30,18), RGB(31,13,20), RGB(31,28,4), RGB(31,19,2), RGB(9,19,29),
+    RGB(4,6,14), RGB(31,24,10), RGB(31,23,5), RGB(31,20,4), RGB(31,17,3),
+    RGB(3,2,1), RGB(27,13,3), RGB(31,30,25), RGB(25,8,4), RGB(0,12,10)
+};
+#define PALRAM ((vu16*)0x05000000)
 
 #define NPAT 16
 #define NSTEPS 16
@@ -92,7 +107,7 @@ static u8 pet_msg;                /* transient message id */
 static u32 pet_msg_until;
 static u8 pet_sleeping;
 
-static u16 fb[240 * 160];
+static u8 fb[240 * 160];
 
 /* ---------- tiny libc ---------- */
 void *memset(void *d, int c, unsigned n) {
@@ -104,27 +119,34 @@ void *memcpy(void *d, const void *s, unsigned n) {
 }
 
 /* ---------- drawing ---------- */
-static void rect(int x, int y, int w, int h, u16 c) {
+static void rect(int x, int y, int w, int h, u8 c) {
     int i, j;
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > 240) w = 240 - x;
     if (y + h > 160) h = 160 - y;
-    for (j = 0; j < h; j++) {
-        u16 *row = fb + (y + j) * 240 + x;
-        for (i = 0; i < w; i++) row[i] = c;
+    {
+        u32 pat = (u32)c | ((u32)c << 8) | ((u32)c << 16) | ((u32)c << 24);
+        for (j = 0; j < h; j++) {
+            u8 *row = fb + (y + j) * 240 + x;
+            i = 0;
+            /* unaligned head, then 4 pixels per store */
+            while (i < w && ((u32)(row + i) & 3)) row[i++] = c;
+            while (i + 4 <= w) { *(u32*)(row + i) = pat; i += 4; }
+            while (i < w) row[i++] = c;
+        }
     }
 }
-static void frame_rect(int x, int y, int w, int h, u16 c) {
+static void frame_rect(int x, int y, int w, int h, u8 c) {
     rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c);
     rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c);
 }
-static void frame_thick(int x, int y, int w, int h, u16 c) {
+static void frame_thick(int x, int y, int w, int h, u8 c) {
     frame_rect(x, y, w, h, c);
     frame_rect(x + 1, y + 1, w - 2, h - 2, c);
 }
 /* Bold pixel font 8x12 (see font.h), advance 9: 26 chars per line. */
-static void text(int x, int y, const char *s, u16 c) {
+static void text(int x, int y, const char *s, u8 c) {
     while (*s) {
         unsigned ch = (u8)*s++;
         if (ch >= 32 && ch < 127 && x + 8 <= 240 && y >= 0 && y + 12 <= 160) {
@@ -132,7 +154,7 @@ static void text(int x, int y, const char *s, u16 c) {
             int i, j;
             for (j = 0; j < 12; j++) {
                 u8 bits = g[j];
-                u16 *row = fb + (y + j) * 240 + x;
+                u8 *row = fb + (y + j) * 240 + x;
                 for (i = 0; i < 8; i++)
                     if (bits & (0x80 >> i)) row[i] = c;
             }
@@ -148,7 +170,7 @@ static void text_sp(int x, int y, const char *s, u16 c, int adv) {
             int i, j;
             for (j = 0; j < 12; j++) {
                 u8 bits = g[j];
-                u16 *row = fb + (y + j) * 240 + x;
+                u8 *row = fb + (y + j) * 240 + x;
                 for (i = 0; i < 8; i++)
                     if (bits & (0x80 >> i)) row[i] = c;
             }
@@ -171,11 +193,11 @@ static void text_big(int x, int y, const char *s, u16 c, int scale) {
     }
 }
 static char hexd(int v) { return "0123456789ABCDEF"[v & 15]; }
-static void text_hex2(int x, int y, int v, u16 c) {
+static void text_hex2(int x, int y, int v, u8 c) {
     char s[3]; s[0] = hexd(v >> 4); s[1] = hexd(v); s[2] = 0;
     text(x, y, s, c);
 }
-static void text_dec(int x, int y, int v, u16 c) {
+static void text_dec(int x, int y, int v, u8 c) {
     char s[8]; int i = 0;
     if (v == 0) { text(x, y, "0", c); return; }
     while (v > 0 && i < 7) { s[i++] = '0' + v % 10; v /= 10; }
@@ -184,7 +206,7 @@ static void text_dec(int x, int y, int v, u16 c) {
     { int a = 0, b = i - 1; while (a < b) { char t = s[a]; s[a] = s[b]; s[b] = t; a++; b--; } }
     text(x, y, s, c);
 }
-static void text_dec2(int x, int y, int v, u16 c) {
+static void text_dec2(int x, int y, int v, u8 c) {
     char s[3]; s[0] = '0' + (v / 10) % 10; s[1] = '0' + v % 10; s[2] = 0;
     text(x, y, s, c);
 }
@@ -299,17 +321,17 @@ static const char *PET_SPR[4][24] = {
   }
 };
 static const char *PET_NAMES[4] = { "DINOEUF", "MINIDINO", "DINOSAUR", "MEGADINO" };
-static const u16 PET_COLS[4] = { RGB(31,24,10), RGB(31,23,5), RGB(31,20,4), RGB(31,17,3) };
+static const u8 PET_COLS[4] = { 11, 12, 13, 14 };
 
-static u16 pet_pixel(char p, int sleep) {
+static u8 pet_pixel(char p, int sleep) {
     switch (p) {
-    case 'K': return RGB(3,2,1);
-    case 'Y': return RGB(31,23,5);
-    case 'O': return RGB(27,13,3);
-    case 'C': return RGB(31,30,25);
-    case 'R': return RGB(25,8,4);
-    case 'E': return sleep ? RGB(31,23,5) : RGB(0,12,10);
-    case 'W': return sleep ? RGB(31,23,5) : COL_TEXT;
+    case 'K': return 15;
+    case 'Y': return 12;
+    case 'O': return 16;
+    case 'C': return 17;
+    case 'R': return 18;
+    case 'E': return sleep ? 12 : 19;
+    case 'W': return sleep ? 12 : COL_TEXT;
     default:  return COL_BG;
     }
 }
@@ -631,7 +653,7 @@ static void draw_tracker(void) {
     for (s = view_start; s < view_start + 8; s++) {
         int y = 32 + (s - view_start) * 14;
         int is_play = playing && s == play_step && play_pat() == edit_pat;
-        u16 bg = (s & 3) == 0 ? COL_BEAT : COL_BG;
+        u8 bg = (s & 3) == 0 ? COL_BEAT : COL_BG;
         if (is_play) bg = COL_PLAY;
         rect(0, y, 240, 14, bg);
         if (is_play) rect(0, y, 3, 14, COL_ACCENT);
@@ -680,7 +702,7 @@ static void draw_song(void) {
     text(12, 80, "ORDRE DES PATTERNS :", COL_DIM);
     for (i = 0; i < 16; i++) {
         int x = 14 + (i & 7) * 28, y = 98 + (i >> 3) * 20;
-        u16 c = i < seq_len ? COL_TEXT : COL_DIM;
+        u8 c = i < seq_len ? COL_TEXT : COL_DIM;
         if (playing && song_mode && i == play_seq) rect(x - 3, y - 2, 24, 16, COL_PLAY);
         text_dec2(x, y, sequence[i] + 1, c);
         if (song_cur == 3 + i) frame_thick(x - 4, y - 3, 26, 18, COL_CURSOR);
@@ -688,7 +710,7 @@ static void draw_song(void) {
     if (song_cur < 3) frame_thick(8, 19 + song_cur * 18, 224, 17, COL_CURSOR);
     text(4, 147, loaded_save ? "SAUVEGARDE CHARGEE" : "NOUVEAU MORCEAU", COL_ACCENT);
 }
-static void gauge(int x, int y, const char *label, int v, u16 c) {
+static void gauge(int x, int y, const char *label, int v, u8 c) {
     text(x, y, label, COL_TEXT);
     rect(x + 70, y + 1, 100, 10, COL_PANEL2);
     rect(x + 70, y + 1, v, 10, c);
@@ -789,9 +811,43 @@ static void poll_input(void) {
     if (keys_hit) last_activity = frame_count;
 }
 
+/* VBlank IRQ + BIOS VBlankIntrWait (SWI 5): the CPU is halted (clock
+   gated) between frames instead of spinning on REG_VCOUNT, which was
+   the main battery drain. Standard BIOS contract: the handler acks
+   REG_IF and ORs the IRQ flag into 0x03007FF8 for IntrWait, handler
+   address at 0x03007FFC. PSG envelopes, DMA and SRAM are untouched;
+   input/playback timing stays one poll per VBlank, as before. */
+static void vblank_irq(void) {
+    u16 irq = (u16)(REG_IE & REG_IF);
+    REG_IF = irq;
+    *(vu16*)0x03007FF8 |= irq;
+}
+static void irq_init(void) {
+    REG_IME = 0;
+    *(vu32*)0x03007FFC = (u32)vblank_irq;
+    REG_DISPSTAT |= 0x0008;         /* VBlank IRQ enable */
+    REG_IF = 0x0001;               /* ack any stale VBlank */
+    REG_IE |= 0x0001;              /* enable VBlank IRQ */
+    REG_IME = 1;
+}
+static void wait_vblank(void) {
+    /* SWI 5 in ARM mode: number in bits 23-16 of the comment field. */
+    __asm__ volatile("swi 0x050000" ::: "r0", "r1", "r2", "r3", "r12", "memory");
+}
+
 int main(void) {
+    int i, page = 0, pending = 0, dirty = 1;
     REG_WAITCNT = 0x036F;           /* prudent ROM/SRAM waitstates (SuperCard) */
-    REG_DISPCNT = 0x0403;           /* mode 3, BG2 */
+    irq_init();
+    REG_DISPCNT = 0x0080;           /* forced blank while setting up */
+    for (i = 0; i < 20; i++) PALRAM[i] = PALETTE[i];
+    /* clear both mode 4 pages (fb is zero-filled BSS = COL_BG) */
+    REG_DMA3SAD = (u32)fb; REG_DMA3DAD = (u32)VRAM;
+    REG_DMA3CNT = (0x8400u << 16) | (240 * 160 / 4);
+    REG_DMA3SAD = (u32)fb; REG_DMA3DAD = (u32)((u8*)VRAM + 0xA000);
+    REG_DMA3CNT = (0x8400u << 16) | (240 * 160 / 4);
+    wait_vblank();
+    REG_DISPCNT = 0x0404;           /* mode 4, BG2, page 0 */
     default_song();
     loaded_save = load_song();
     sound_init();
@@ -800,20 +856,32 @@ int main(void) {
 
     for (;;) {
         u16 hit;
-        /* wait for vblank start */
-        while (REG_VCOUNT >= 160) { }
-        while (REG_VCOUNT < 160) { }
+        /* Flip to the page drawn last iteration, only during VBlank:
+           the displayed page is never written to, so no tearing. */
+        wait_vblank();
+        if (pending) {
+            page ^= 1;
+            REG_DISPCNT = 0x0404 | (page ? 0x0010 : 0);
+            pending = 0;
+        }
         frame_count++;
 
         poll_input();
         hit = keys_hit;
+        /* Redraw only when something visible changed (see draw below):
+           any press/release (incl. key repeat via hit) counts. */
+        if (hit || keys != keys_prev) dirty = 1;
 
         /* playback timing */
         if (playing) {
+            u8 prev_step = play_step, prev_seq = play_seq, prev_pat = edit_pat;
             step_acc += bpm;
             while (step_acc >= 900) { step_acc -= 900; advance_step(); }
+            if (play_step != prev_step || play_seq != prev_seq ||
+                edit_pat != prev_pat)
+                dirty = 1;          /* play line / dance / sequence moved */
         }
-        if ((frame_count % 60) == 0) pet_tick_second();
+        if ((frame_count % 60) == 0) { pet_tick_second(); dirty = 1; }
         if (save_dirty && frame_count >= save_at) save_song();
 
         if (hit & KEY_A) a_edited = 0;
@@ -911,17 +979,34 @@ int main(void) {
             }
         }
 
-        /* draw */
-        if (help_on && screen != 0) draw_help();
-        else if (screen == 0) draw_title();
-        else if (screen == 1) draw_tracker();
-        else if (screen == 2) draw_song();
-        else draw_pet_screen();
+        /* Frame-driven animations that are not input/step/second driven:
+           title dance+START blink (16-frame phase), pet dance sway
+           (8-frame phase, odd steps), pet message expiry. */
+        if (screen == 0 && (frame_count & 15) == 0) dirty = 1;
+        if (screen == 3 && playing && (play_step & 1) &&
+            (frame_count & 7) == 0) dirty = 1;
+        if (pet_msg && frame_count == pet_msg_until) dirty = 1;
 
-        /* blit backbuffer during vblank (we may have spent part of it) */
-        REG_DMA3SAD = (u32)fb;
-        REG_DMA3DAD = (u32)VRAM;
-        REG_DMA3CNT = (0x8400u << 16) | (240 * 160 / 2);
+        /* Draw + DMA only on change: a static screen previously cost a
+           full 240x160 redraw and a 38.4 KiB DMA every frame (60/s);
+           now idle/editing frames just poll keys and halt. While
+           playing, redraws drop to one per step. The displayed page is
+           never written, flip still only during VBlank: no tearing. */
+        if (dirty) {
+            if (help_on && screen != 0) draw_help();
+            else if (screen == 0) draw_title();
+            else if (screen == 1) draw_tracker();
+            else if (screen == 2) draw_song();
+            else draw_pet_screen();
+
+            /* Copy the RAM framebuffer to the hidden page (any time: it
+               is not displayed), then flip at the next VBlank above. */
+            REG_DMA3SAD = (u32)fb;
+            REG_DMA3DAD = (u32)((u8*)VRAM + (page ? 0 : 0xA000));
+            REG_DMA3CNT = (0x8400u << 16) | (240 * 160 / 4);
+            pending = 1;
+            dirty = 0;
+        }
     }
     return 0;
 }
